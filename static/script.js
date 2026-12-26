@@ -9,7 +9,9 @@ const IMAGE_COUNT = 50;
 
 const API_URL = "/api/compare";
 
-// Otas platums un krāsa
+const MAX_DISPLAY_HEIGHT = 640;
+
+// Otas platumu norāda ekrāna pikseļos, lai tas nebūtu atkarīgs no fotoattēla izšķirtspējas.
 const BRUSH_SIZE = 20;
 const SELECTION_COLOR = "rgba(255, 0, 0, 0.4)";
 
@@ -49,7 +51,7 @@ const uploadResults = document.getElementById("uploadResults");
 // Pēdējās augšupielādes rezultāti paliek pieejami arī pēc atgriešanās spēlē.
 let latestUpload = null;
 let uploadedRound = null;
-let roundNumber = 0;
+let guessId = 0;
 
 // Iezīmējumu glabā atsevišķā maskā, lai vērtējumu neietekmētu fotoattēla krāsas.
 const maskCanvas = document.createElement("canvas");
@@ -66,24 +68,15 @@ let isDrawing = false;
 let lastPosition = null;
 let strokePoints = [];
 
-heatmapImage.hidden = true;
-similarityScore.textContent = "";
-nextButton.hidden = true;
-aiPredictions.hidden = true;
-
-/*
-    3.ATTĒLU IELĀDE
-*/
+// Pirms jaunā attēla ielādes paslēpj iepriekšējo kārtu un aptur iesākto zīmējumu.
 function loadImage() {
-    // Kārtas numurs palīdz atpazīt iepriekšējās kārtas novēlotās atbildes.
-    roundNumber++;
     isDrawing = false;
     lastPosition = null;
     strokePoints = [];
     hideResults();
-    nextButton.hidden = true;
-    clearButton.disabled = true;
     canvas.hidden = true;
+    clearButton.disabled = true;
+    submitButton.disabled = true;
     roundLabel.textContent = uploadedRound
         ? "Tavs augšupielādētais attēls"
         : `${IMAGE_ID}. attēls no ${IMAGE_COUNT}`;
@@ -96,19 +89,25 @@ function loadImage() {
         const width = Math.max(1, Math.round(image.naturalWidth * scale));
         const height = Math.max(1, Math.round(image.naturalHeight * scale));
 
-        // Vienādi slāņu izmēri nodrošina, ka iezīmējums sakrīt ar attēlu.
-        canvas.width = width;
-        canvas.height = height;
+        // Pēc attēla malu attiecības nosaka platumu, pie kura augstums sasniegtu 640 pikseļus.
+        // Augšupielādes cilne saglabā savu izmēru arī tad, kad spēlē jau redzams cits attēls.
+        const maxWidth = MAX_DISPLAY_HEIGHT * image.naturalWidth / image.naturalHeight;
+        guessPanel.style.setProperty("--image-width", maxWidth + "px");
+        if (uploadedRound) {
+            uploadResults.style.setProperty("--image-width", maxWidth + "px");
+        }
 
-        maskCanvas.width = width;
-        maskCanvas.height = height;
+        // Izmēru piešķiršana dzēš iepriekšējo zīmējumu. Mainot loga platumu,
+        // CSS mērogo tikai redzamo attēlu, tāpēc iezīmējums paliek savā vietā.
+        for (const layer of [canvas, maskCanvas, overlayCanvas]) {
+            layer.width = width;
+            layer.height = height;
+        }
 
-        overlayCanvas.width = width;
-        overlayCanvas.height = height;
-
+        renderCanvas();
         canvas.hidden = false;
         clearButton.disabled = false;
-        renderCanvas();
+        submitButton.disabled = false;
     };
 
     image.onerror = () => {
@@ -120,45 +119,36 @@ function loadImage() {
         : IMAGE_PATH + IMAGE_ID + ".jpg";
 }
 
-/*
-    4. KANVAS IELĀDE
-*/
-
+// Virs fotoattēla parāda sarkanu iezīmējumu. Vērtēšanai izmantotā maska paliek nemainīta.
 function renderCanvas() {
+    const { width, height } = canvas;
     context.fillStyle = "white";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
 
-    overlayContext.clearRect(
-        0, 0,
-        overlayCanvas.width,
-        overlayCanvas.height
-    );
-
+    overlayContext.clearRect(0, 0, width, height);
     overlayContext.fillStyle = SELECTION_COLOR;
-    overlayContext.fillRect(
-        0, 0,
-        overlayCanvas.width,
-        overlayCanvas.height
-    );
+    overlayContext.fillRect(0, 0, width, height);
 
-    // Režīmā destination-in sarkanā krāsa paliek tikai vietās, kur maska nav caurspīdīga.
+    // "destination-in" atstāj krāsu tikai maskas iezīmētajās vietās.
+    // Pēc tam atjauno parasto zīmēšanas režīmu nākamajai reizei.
     overlayContext.globalCompositeOperation = "destination-in";
     overlayContext.drawImage(maskCanvas, 0, 0);
-
-    // Lietotājam zīmējot vairākas reizes tajā pašā attēlā, krāsas pārklājas viena virs otras.
     overlayContext.globalCompositeOperation = "source-over";
 
     context.drawImage(overlayCanvas, 0, 0);
 }
 
-// Aprēķina kursora koordinātas.
+// Pārrēķina kursora vietu un otas platumu no ekrāna pikseļiem uz maskas pikseļiem.
 function getPosition(event) {
     const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
 
     return {
-        x: (event.clientX - rect.left) * canvas.width / rect.width,
-        y: (event.clientY - rect.top) * canvas.height / rect.height
+        x: (event.clientX - rect.left) * scaleX,
+        y: (event.clientY - rect.top) * scaleY,
+        brushSize: BRUSH_SIZE * scaleX
     };
 }
 
@@ -166,11 +156,11 @@ function getPosition(event) {
     5. ZĪMĒŠANAS FUNKCIJAS
 */
 // Otas nospiedums ļauj iezīmēt arī ar vienu klikšķi.
-function drawPoint(x, y) {
+function drawPoint(point) {
     maskContext.fillStyle = "white";
 
     maskContext.beginPath();
-    maskContext.arc(x, y, BRUSH_SIZE / 2, 0, Math.PI * 2);
+    maskContext.arc(point.x, point.y, point.brushSize / 2, 0, Math.PI * 2);
     maskContext.fill();
 
     renderCanvas();
@@ -179,7 +169,7 @@ function drawPoint(x, y) {
 // Savieno divas secīgas kursora pozīcijas, lai radītu nepārtrauktu līniju.
 function drawLine(from, to) {
     maskContext.strokeStyle = "white";
-    maskContext.lineWidth = BRUSH_SIZE;
+    maskContext.lineWidth = to.brushSize;
     maskContext.lineCap = "round";
     maskContext.lineJoin = "round";
 
@@ -204,7 +194,7 @@ function autoFillShape() {
         last.y - first.y
     );
 
-    if (distance > BRUSH_SIZE) return;
+    if (distance > first.brushSize) return;
 
     // No saglabātajiem punktiem izveido slēgtu kontūru.
     const path = new Path2D();
@@ -228,7 +218,7 @@ function autoFillShape() {
 */
 // Sāk jaunu līniju, kad spēlētājs nospiež peles pogu vai pieskaras attēlam.
 function startDrawing(event) {
-    if (!image.complete || !image.naturalWidth) return;
+    if (canvas.hidden || submitButton.disabled) return;
 
     isDrawing = true;
     // Nepārtraukti seko kursoram.
@@ -237,7 +227,7 @@ function startDrawing(event) {
     lastPosition = getPosition(event);
     strokePoints = [lastPosition];
 
-    drawPoint(lastPosition.x, lastPosition.y);
+    drawPoint(lastPosition);
 }
 
 // Saglabā kārtējo kontūras punktu un pagarina līniju.
@@ -272,23 +262,21 @@ function stopDrawing() {
 // Notīra zīmējumu un rezultātu.
 function clearSelection() {
     if (canvas.hidden) return;
-    maskContext.clearRect(
-        0, 0,
-        maskCanvas.width,
-        maskCanvas.height
-    );
-
+    maskContext.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
     renderCanvas();
-
     hideResults();
+    submitButton.disabled = false;
 }
 
-// Noņem arī attēla adresi, lai jaunajā kārtā neparādītos iepriekšējā siltumkarte.
+// Pēc notīrīšanas vai attēla maiņas vecā minējuma atbilde vairs nav derīga.
 function hideResults() {
+    guessId++;
     heatmapImage.hidden = true;
     heatmapImage.removeAttribute("src");
     similarityScore.textContent = "";
     aiPredictions.hidden = true;
+    document.getElementById("predictions").replaceChildren();
+    nextButton.hidden = true;
 }
 
 // Sagatavo melnbaltu PNG masku, ko serveris pēc tam salīdzina ar siltumkarti.
@@ -374,15 +362,27 @@ function displayPredictions(predictions, container) {
 }
 
 // Parāda vērtējumu un kārtai atbilstošo attēlu ar siltumkartes pārklājumu.
-function displayResults(score) {
+async function displayResults(score, predictions, submittedGuess) {
     const percentage = percentFormat.format(score / 100);
     similarityScore.textContent = `Līdzība ar siltumkarti — ${percentage}`;
 
+    displayPredictions(predictions, document.getElementById("predictions"));
+    aiPredictions.hidden = false;
+    nextButton.textContent = uploadedRound ? "Atgriezties spēlē" : "Nākamais attēls";
+    nextButton.hidden = false;
+
+    // Kamēr attēls nav gatavs, nerāda ne tukšu vietu, ne alternatīvo tekstu.
     heatmapImage.src = uploadedRound
         ? uploadedRound.overlay
         : HEATMAP_PATH + IMAGE_ID + "_overlay.png";
-    heatmapImage.hidden = false;
-    aiPredictions.hidden = false;
+    try {
+        await heatmapImage.decode();
+        if (submittedGuess === guessId) heatmapImage.hidden = false;
+    } catch {
+        if (submittedGuess === guessId) {
+            similarityScore.textContent += " Siltumkarti neizdevās ielādēt.";
+        }
+    }
 }
 
 // Pārlūks salīdzina zīmējumu ar aprēķināto masku.
@@ -417,14 +417,13 @@ function scoreUploadedSelection(saliencyMask) {
     return total === 0 ? 0 : Math.round(20000 * overlapCount / total) / 100;
 }
 
-// Sagatavotam attēlam vērtējumu pieprasa db, augšupielādētam to aprēķina uzreiz.
+// Paraugattēla minējumu vērtē serveris, bet augšupielādēta attēla minējumu vērtē pārlūks.
 async function submitSelection() {
     if (canvas.hidden || submitButton.disabled) return;
 
-    const submittedRound = roundNumber;
-    submitButton.disabled = true;
-    nextButton.disabled = true;
     hideResults();
+    const submittedGuess = guessId;
+    submitButton.disabled = true;
 
     try {
         let score;
@@ -436,26 +435,22 @@ async function submitSelection() {
         } else {
             score = await calculateScore(exportMask(), IMAGE_ID);
             // Gaidot servera atbildi, spēlētājs var būt pārgājis uz citu attēlu.
-            if (submittedRound !== roundNumber) return;
+            if (submittedGuess !== guessId) return;
             predictions = await getPredictions();
         }
-        if (submittedRound !== roundNumber) return;
+        if (submittedGuess !== guessId) return;
 
-        displayResults(score);
-        displayPredictions(predictions, document.getElementById("predictions"));
-        nextButton.textContent = uploadedRound ? "Atgriezties spēlē" : "Nākamais attēls";
-        nextButton.hidden = false;
+        await displayResults(score, predictions, submittedGuess);
     } catch (error) {
-        if (submittedRound !== roundNumber) return;
+        if (submittedGuess !== guessId) return;
         console.error("Neizdevās iesniegt minējumu.", error);
         similarityScore.textContent = "Neizdevās novērtēt minējumu. Mēģini vēlreiz.";
     } finally {
-        submitButton.disabled = false;
-        nextButton.disabled = false;
+        if (submittedGuess === guessId) submitButton.disabled = false;
     }
 }
 
-// Pēc aupšupielādētā attēla apstrādes atgriežas pie iesāktā attēla, ja lietotājs pārtraucis spēli pusceļā.
+// Pēc sava attēla izmēģināšanas atgriežas pie tā paša paraugattēla.
 function getNextImage() {
     if (uploadedRound) {
         uploadedRound = null;

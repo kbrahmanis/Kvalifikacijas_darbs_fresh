@@ -3,6 +3,11 @@
     box-sizing: border-box;
 }
 
+/* Rezultāti pagarina lapu. Vieta ritjoslai jāatstāj jau pirms minējuma iesniegšanas. */
+html {
+    scrollbar-gutter: stable;
+}
+
 body {
     margin: 0;
     padding: 24px;
@@ -15,61 +20,40 @@ main {
     margin: 0 auto;
 }
 
-.images {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+.images,
+.upload-comparison {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
     gap: 24px;
 }
 
-.images:has(#imageHeatmap[hidden]) {
-    grid-template-columns: minmax(0, 1fr);
+/* Pirms iesniegšanas attēlam atvēl tikpat daudz vietas kā salīdzinājumā. */
+#imageCanvas,
+#imageHeatmap,
+.upload-comparison figure {
+    width: calc((100% - 24px) / 2);
+    max-width: var(--image-width, 100%);
+    height: auto;
+    margin: 0;
 }
 
 #imageCanvas {
-    display: block;
-    width: auto;
-    height: auto;
-    max-width: min(100%, 700px);
-    max-height: min(100%, 640px);
-    margin: 24px auto;
-
-    border: 1px solid #ccc;
-    border-radius: 8px;
-
     cursor: crosshair;
     touch-action: none;
 }
 
-#imageHeatmap {
-    display: block;
-    width: auto;
-    height: auto;
-    max-width: min(100%, 700px);
-    max-height: min(100%, 640px);
-    margin: 24px auto;
-
-    border: 1px solid #ccc;
-    border-radius: 8px;
+#imageCanvas,
+#imageHeatmap,
+.upload-comparison img {
+    outline: 1px solid #ccc;
 }
 
-#imageCanvas[hidden],
-#imageHeatmap[hidden] {
-    display: none;
+.guess-actions {
+    margin-top: 24px;
 }
 
-.guess-actions,
-#results {
-    grid-column: 1 / -1;
-}
-
-@media (min-width: 651px) {
-    #imageHeatmap {
-        grid-column: 2;
-        grid-row: 1;
-    }
-}
-
+.tabs,
 .controls {
     display: flex;
     flex-wrap: wrap;
@@ -82,14 +66,9 @@ button {
     cursor: pointer;
 }
 
-#nextButton[hidden] {
-    display: none;
-}
-
-.tabs {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
+button:focus-visible {
+    outline: 2px solid #25486d;
+    outline-offset: 3px;
 }
 
 .tabs [aria-selected="true"] {
@@ -109,22 +88,10 @@ button {
     overflow-wrap: anywhere;
 }
 
-.upload-comparison {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: 24px;
-}
-
-.upload-comparison figure {
-    margin: 0;
-}
-
 .upload-comparison img {
     display: block;
     width: 100%;
     height: auto;
-    background: white;
 }
 
 .upload-comparison figcaption {
@@ -132,8 +99,19 @@ button {
 }
 
 @media (max-width: 650px) {
+    body {
+        padding: 12px;
+    }
+
     .images,
     .upload-comparison {
-        grid-template-columns: minmax(0, 1fr);
+        flex-direction: column;
+        align-items: center;
+    }
+
+    #imageCanvas,
+    #imageHeatmap,
+    .upload-comparison figure {
+        width: 100%;
     }
 }

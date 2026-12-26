@@ -56,12 +56,12 @@ class BaselineTests(unittest.TestCase):
     # Kļūdainam pieprasījumam pārlūks saņem paskaidrojumu latviski.
     def test_latvian_errors(self):
         upload = self.client.post("/api/analyze-image")
-        self.assertEqual(upload.json["error"], "Vispirms izvēlies attēlu.")
+        self.assertEqual(upload.json["error"], "Izvēlieties attēlu.")
         invalid = self.client.post("/api/compare", data="{", content_type="application/json")
         self.assertEqual(invalid.status_code, 400)
-        self.assertEqual(invalid.json["error"], "Nederīgi JSON dati.")
+        self.assertEqual(invalid.json["error"], "Nederīgi dati.")
         missing = self.client.post("/api/compare", json={"id": 3})
-        self.assertEqual(missing.json["error"], "Nav saņemts iezīmējums.")
+        self.assertEqual(missing.json["error"], "Nav iezīmēts laukums.")
         self.db.table.assert_not_called()
 
     # Attēla numurs ir 3, bet saistītā ieraksta identifikators ir 42.
