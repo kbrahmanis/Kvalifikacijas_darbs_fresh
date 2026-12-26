@@ -27,7 +27,7 @@ def build_records(predictions):
     return records
 
 
-# Datubāzes funkcija sasaista attēlu ar tā rezultātu abās tabulās.
+# funkcija sasaista attēlu ar tā rezultātu abās datubāzes tabulās.
 def main():
     predictions = json.loads(PREDICTIONS_PATH.read_text(encoding="utf-8"))
     records = build_records(predictions)

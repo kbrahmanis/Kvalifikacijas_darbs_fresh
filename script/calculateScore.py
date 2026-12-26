@@ -14,11 +14,11 @@ def load_heatmap(image_id):
     return np.load(BytesIO(data), allow_pickle=False).astype(np.float32)
 
 
+# Aprēķina iezīmējuma un siltumkartes pārklāšanos pēc Dice formulas un atgriež procentus.
 def calculate_similarity(user_image, user_image_id, threshold=0.4):
-    # Load numerical Grad-CAM heatmap
     heatmap = load_heatmap(user_image_id)
 
-    # Normalize heatmap to [0,1]
+    # Negatīvās vērtības pielīdzina nullei un pārējās izsaka kā daļu no lielākās vērtības.
     heatmap = np.clip(heatmap, 0, None)
 
     max_value = np.max(heatmap)
@@ -26,20 +26,20 @@ def calculate_similarity(user_image, user_image_id, threshold=0.4):
     if max_value > 0:
         heatmap = heatmap / max_value
 
-    # Resize user's selection to match heatmap dimensions
+    # Tuvākā kaimiņa metode saglabā asas kontūras, mainot iezīmējuma izmēru.
     user_image = user_image.convert("L")
     user_image = user_image.resize(
         (heatmap.shape[1], heatmap.shape[0]),
         Image.Resampling.NEAREST
     )
 
-    # Convert selection to binary mask
+    # Melnbaltajā maskā par iezīmētiem uzskata gaišos pikseļus (128–255).
     user_mask = np.array(user_image) > 127
 
-    # Convert Grad-CAM into binary mask
+    # Pēc noklusējuma ieskaita vietas, kuras sasniedz vismaz 40 % no kartes maksimuma.
     ai_mask = heatmap >= threshold
 
-    # Calculate Dice
+    # Kopīgos pikseļus ieskaita abos laukumos, tāpēc skaitītājā to skaitu divkāršo.
     intersection = np.logical_and(user_mask, ai_mask).sum()
 
     user_area = user_mask.sum()
@@ -47,14 +47,14 @@ def calculate_similarity(user_image, user_image_id, threshold=0.4):
 
     denominator = user_area + ai_area
 
+    # Divas tukšas maskas spēlē dod nulli punktu. Tas novērš arī dalīšanu ar nulli.
     score = (
         2 * intersection / denominator
         if denominator > 0 else 0
     )
 
-    # Debug information
-    print(f"User selected: {user_area / user_mask.size * 100:.2f}%")
-    print(f"AI selected: {ai_area / ai_mask.size * 100:.2f}%")
-    print(f"Dice score: {score * 100:.2f}%")
+    print(f"Spēlētājs iezīmēja {user_area / user_mask.size * 100:.2f} % attēla.")
+    print(f"Modelis izcēla {ai_area / ai_mask.size * 100:.2f} % attēla.")
+    print(f"Līdzība pēc Dice formulas — {score * 100:.2f} %")
 
     return float(score * 100)

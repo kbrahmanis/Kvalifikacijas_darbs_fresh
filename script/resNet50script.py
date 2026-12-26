@@ -1,4 +1,5 @@
 import os
+
 if __name__ == "__main__":
     os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
@@ -16,12 +17,14 @@ from PIL import Image
 from matplotlib import colormaps
 from torchvision import transforms
 
-# --- 1. CONFIGURATION
+# 1. KONFIGURĀCIJA
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 OUTPUT_DIR = Path("resnet_output")
 
+# ResNet-50 ievades izmērs ir 224 × 224 pikseļi.
 MODEL_INPUT_SIZE = 224
+# Spilgtākajā vietā siltumkartes krāsa veido 65 % no gala krāsas.
 OVERLAY_OPACITY = 0.65
 
 LABELS_URL = (
@@ -29,48 +32,40 @@ LABELS_URL = (
     "imagenet-simple-labels/master/imagenet-simple-labels.json"
 )
 
-# IMAGE_URLS = [
-#     "http://images.cocodataset.org/test-stuff2017/000000004954.jpg",
-#     "http://images.cocodataset.org/test-stuff2017/000000024309.jpg",
-#     "http://images.cocodataset.org/test-stuff2017/000000028117.jpg",
-#     "http://images.cocodataset.org/test-stuff2017/000000006149.jpg",
-# ]
 
 IMAGE_DIR = Path("images")
 
 
-# Resize the ENTIRE image to the model's input dimensions.
-# No CenterCrop means no image regions are discarded.
+# Maina visa attēla izmēru, saglabājot malas, lai siltumkarti varētu pārrēķināt oriģinālam.
 image_transform = transforms.Compose([
     transforms.Resize((MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)),
     transforms.ToTensor(),
+    # Katram RGB kanālam izmanto ImageNet lietoto vidējo vērtību un standartnovirzi.
     transforms.Normalize(
         mean=[0.485, 0.456, 0.406],
         std=[0.229, 0.224, 0.225]
     ),
 ])
 
-# --- 2. MODEL SETUP
+# 2. MODEĻA USTĀDĪŠANA
 
-"""Load a pretrained ResNet50 model."""
+# Ielādē apmācītu ResNet-50 modeli un sagatavo to prognozēšanai.
 def load_model():
-    
+
     model = timm.create_model("resnet50", pretrained=True)
+    # eval() iestata prognozēšanas režīmu. Grad-CAM joprojām jāpadod gradienti.
     model.eval()
     model.to(DEVICE)
 
     return model
 
-"""
-Register a forward hook on the last ResNet block.
 
-The hook stores activations needed later for 
-calculating Grad-CAM.
-"""
+# Piesaista pēdējam ResNet blokam funkciju, kas saglabā Grad-CAM vajadzīgās nozīmīguma kartes.
 def register_gradcam_hook(model):
 
     saved = {}
 
+    # PyTorch šo funkciju izsauc, kad blokam aprēķināta izvade.
     def save_activations(module, inputs, output):
         saved["activations"] = output
 
@@ -79,42 +74,33 @@ def register_gradcam_hook(model):
 
     return saved, hook
 
-# --- 3. IMAGE PREP
+# 3. BILŽU APSTRĀDE
 
+# Pārveido attēlu par normalizētu trīs krāsu kanālu tensoru.
 def prepare_image(image):
     return image_transform(image)
 
 
-"""
-Load local images and prepare them for the model.
-
-Returns:
-    images: Original PIL images
-    batch:  Preprocessed PyTorch tensor
-"""
-
+# Saglabā oriģinālus pārklājumiem un apvieno modeļa ievades vienā attēlu grupā.
 def load_images(image_paths):
     images = []
     tensors = []
 
     for path in image_paths:
-        # Load image directly from local storage
         with Image.open(path) as img:
             image = img.convert("RGB")
 
-        # Store original image
         images.append(image)
 
-        # Apply ResNet50 preprocessing
         tensors.append(prepare_image(image))
 
-    # Combine processed images into a batch
+    # Pirmā dimensija norāda attēlu skaitu. Pārējās ir kanāli, augstums un platums.
     batch = torch.stack(tensors).to(DEVICE)
 
     return images, batch
 
 
-"""Download readable names for ImageNet classes."""
+# Ielādē kategoriju nosaukumus.
 def load_labels():
 
     response = requests.get(LABELS_URL, timeout=30)
@@ -122,27 +108,17 @@ def load_labels():
 
     return json.loads(response.text)
 
-# --- 4. INFERENCE AND GRAD-CAM
 
-"""
-Run classification and generate one Grad-CAM heatmap
-for each image in the batch.
-
-Grad-CAM is calculated for each image's
-highest-scoring predicted class.
-
-Returns:
-    probabilities: Class probabilities
-    heatmaps:      Normalized heatmaps [N, 224, 224]
-"""
+# Katram attēlam aprēķina kategoriju varbūtības un pirmās prognozes Grad-CAM siltumkarti.
 def generate_gradcam(model, batch, saved):
 
-    # Run the model
+    # Modelis vispirms atgriež kategoriju vērtējumus. 
     logits = model(batch)
 
+    # Softmax tos pārvērš varbūtībās.
     probabilities = F.softmax(logits, dim=1)
 
-    # Select the best class for each image
+    # Katram attēlam izvēlas kategoriju ar augstāko vērtējumu.
     target_classes = logits.argmax(dim=1)
 
     batch_indices = torch.arange(
@@ -150,27 +126,29 @@ def generate_gradcam(model, batch, saved):
         device=DEVICE
     )
 
+    # Ja target_classes ir [7, 3], atlasa logits[0, 7] un logits[1, 3].
+    # Grad-CAM aprēķinam izmanto šos sākotnējos vērtējumus pirms Softmax.
     selected_logits = logits[batch_indices, target_classes]
 
-    # Calculate gradients
+    # Aprēķina gradientu, balsoties uz nozīmīgākajiem pikseļiem.
     activations = saved["activations"]
 
+    # Summējot vērtējumus, gradientus visai attēlu grupai var aprēķināt vienā reizē.
     gradients = torch.autograd.grad(
         outputs=selected_logits.sum(),
         inputs=activations
     )[0]
 
-    # Calculate Grad-CAM weights
-    # Average the gradients across spatial dimensions.
+    # Vidējais gradients augstumā un platumā nosaka svarus.
     weights = gradients.mean(dim=(2, 3), keepdim=True)
 
-    # Generate heatmaps
+    # Saskaita svērtās nozīmīguma kartes, iegūstot vienu karti katram attēlam.
     cam = (weights * activations).sum(dim=1)
 
-    # Remove negative contributions.
+    # Atstāj tikai pozitīvo ieguldījumu izvēlētās kategorijas vērtējumā.
     cam = F.relu(cam)
 
-    # Resize heatmaps to model input dimensions
+    # Izmēra maiņai īslaicīgi pievieno kanāla dimensiju un pēc tam to noņem.
     cam = F.interpolate(
         cam.unsqueeze(1),
         size=(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE),
@@ -178,7 +156,7 @@ def generate_gradcam(model, batch, saved):
         align_corners=False
     ).squeeze(1)
 
-    # Normalize each heatmap to [0, 1]
+    # Katru karti mēra atsevišķi. Ja visas vērtības sakrīt, pieskaitītais 1e-8 novērš dalīšanu ar nulli.
     cam_min = cam.amin(dim=(1, 2), keepdim=True)
     cam_max = cam.amax(dim=(1, 2), keepdim=True)
 
@@ -188,14 +166,8 @@ def generate_gradcam(model, batch, saved):
 
     return probabilities.detach(), heatmaps
 
-# --- 5. OUTPUT 
 
-"""
-Resize the Grad-CAM heatmap to the original image size.
-
-Because the entire image was resized during preprocessing,
-the heatmap covers the entire original image.
-"""
+# Pielāgo siltumkarti oriģinālā attēla platumam un augstumam.
 def resize_heatmap(heatmap, original_image):
 
     original_width, original_height = original_image.size
@@ -204,6 +176,7 @@ def resize_heatmap(heatmap, original_image):
         heatmap.astype(np.float32)
     )
 
+    # Starpvērtības aprēķina no blakus pikseļiem, saglabājot vienmērīgas pārejas.
     heatmap_image = heatmap_image.resize(
         (original_width, original_height),
         Image.Resampling.BILINEAR
@@ -211,36 +184,30 @@ def resize_heatmap(heatmap, original_image):
 
     return np.asarray(heatmap_image, dtype=np.float32)
 
-"""
-Blend the original image with the colored Grad-CAM heatmap.
 
-Higher importance = stronger heatmap visibility.
-Lower importance = original image remains visible.
-"""
+# Uzklāj attēlam siltumkarti tā, lai nozīmīgākajās vietās krāsa būtu izteiktāka.
 def create_overlay(original_image, heatmap):
 
-    # Convert original image to values between 0 and 1.
+    # Attēla un krāsu paletes vērtībām sajaukšanas laikā jābūt vienā diapazonā no 0 līdz 1.
     original = np.asarray(
         original_image.convert("RGB"),
         dtype=np.float32
     ) / 255.0
 
-    # Map heatmap values to RGB colors.
+    # Palete atgriež arī caurspīdīguma kanālu. Šeit izmanto tikai RGB vērtības.
     heatmap_rgb = colormaps["jet"](heatmap)[..., :3]
 
-    # Transparency depends on importance.
+    # Papildu dimensija ļauj visiem trim krāsu kanāliem lietot vienu un to pašu svaru.
     alpha = heatmap[..., None] * OVERLAY_OPACITY
 
-    # Blend original and colored heatmap.
     overlay = original * (1 - alpha) + heatmap_rgb * alpha
 
-    # Convert back to a PIL image.
+    # Pirms saglabāšanas krāsu vērtības pārvērš veselos skaitļos no 0 līdz 255.
     overlay = (np.clip(overlay, 0, 1) * 255).astype(np.uint8)
 
     return Image.fromarray(overlay)
 
-"""Get the top 5 classifications for an image."""
-
+# Atlasa piecas ticamākās kategorijas un izsaka to varbūtības procentos.
 def get_predictions(probabilities, labels):
     top_probs, top_indices = torch.topk(probabilities, 5)
 
@@ -255,15 +222,7 @@ def get_predictions(probabilities, labels):
     return predictions
 
 
-"""
-Process each image's results.
-
-Saves:
-    - Numerical heatmap (.npy)
-    - Colored overlay (.png)
-
-Also prints the top 5 class predictions.
-"""
+# Saglabā skaitliskās kartes vērtēšanai, pārklājumus apskatei un prognozes datu importam.
 def save_results(images, heatmaps, probabilities, labels):
 
     all_predictions = {}
@@ -273,34 +232,31 @@ def save_results(images, heatmaps, probabilities, labels):
         image_number = i + 1
         image_name = f"image_{image_number}.jpg"
 
-        # Restore heatmap to ORIGINAL image dimensions.
+        # Numurs ir vienāds oriģinālam, skaitliskajai kartei un pārklājumam.
         heatmap = resize_heatmap(
             heatmaps[i],
             original_image
         )
 
-        # Save numerical heatmap.
         np.save(
             OUTPUT_DIR / f"image_{image_number}_heatmap.npy",
             heatmap
         )
 
-        # Create and save the overlay.
         overlay_image = create_overlay(original_image, heatmap)
 
         overlay_image.save(
             OUTPUT_DIR / f"image_{image_number}_overlay.png"
         )
 
-        # Print classification results.
         all_predictions[image_name] = get_predictions(
             probabilities[i],
             labels
         )
 
         print(
-            f"Image {image_number} saved: "
-            f"{original_image.width}x{original_image.height}"
+            f"Saglabāts {image_number}. attēla rezultāts. "
+            f"Attēla izmērs — {original_image.width} × {original_image.height} pikseļi."
         )
 
     with open(
@@ -315,16 +271,20 @@ def save_results(images, heatmaps, probabilities, labels):
             ensure_ascii=False
         )
 
-    print("All predictions saved successfully!")
+    print("Visas prognozes saglabātas.")
 
+
+# Augšupielādētam attēlam atgriež pārklājumu, prognozes un 224 × 224 karti treniņa vērtēšanai.
 def analyze_image(image, model, labels):
     original_image = image.convert("RGB")
+    # Modelis sagaida attēlu grupu arī tad, ja tajā ir tikai viens attēls.
     batch = prepare_image(original_image).unsqueeze(0).to(DEVICE)
     saved, hook = register_gradcam_hook(model)
     try:
         with torch.enable_grad():
             probabilities, heatmaps = generate_gradcam(model, batch, saved)
     finally:
+        # Arī kļūdas gadījumā atvieno funkciju, lai tā neapstrādātu nākamo pieprasījumu.
         hook.remove()
 
     heatmap = resize_heatmap(heatmaps[0], original_image)
@@ -333,43 +293,39 @@ def analyze_image(image, model, labels):
     return overlay, predictions, heatmaps[0]
 
 
-# --- 6. MAIN
-
+# Palaižot skriptu tieši, apstrādā visus numurētos JPEG attēlus ievades mapē.
 def main():
 
     image_paths = sorted(
         IMAGE_DIR.glob("image_*.jpg"),
+        # Kārto pēc skaitļa, lai image_2.jpg būtu pirms image_10.jpg.
         key=lambda path: int(path.stem.split("_")[-1])
     )
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    print(f"Using {DEVICE} for inference")
+    print(f"Aprēķinu ierīce — {DEVICE}.")
 
-    # Load the AI model and labels.
-    print("Loading model...")
+    print("Ielādē modeli…")
     model = load_model()
     labels = load_labels()
 
-    # Register the Grad-CAM hook.
     saved, hook = register_gradcam_hook(model)
 
     try:
-        # Download images and prepare the input batch.
-        print("Preparing images...")
+        print("Sagatavo attēlus…")
         images, batch = load_images(image_paths)
 
-        # Run inference and generate Grad-CAM heatmaps.
-        print("Generating Grad-CAM heatmaps...")
+        print("Aprēķina Grad-CAM siltumkartes…")
         probabilities, heatmaps = generate_gradcam(
             model,
             batch,
             saved
         )
 
-        print("Heatmap batch shape:", heatmaps.shape)
+        print("Siltumkaršu masīva izmēri", heatmaps.shape)
 
-        # Save overlays and numerical heatmaps.
-        print("Saving results...")
+        # Failu nosaukumiem jāsakrīt ar datu importēšanas skriptā norādītajiem.
+        print("Saglabā rezultātus…")
         save_results(
             images,
             heatmaps,
@@ -378,15 +334,11 @@ def main():
         )
 
     finally:
-        # Always remove the hook when finished.
+        # Pēc aprēķiniem pārtrauc pazīmju karšu saglabāšanu.
         hook.remove()
 
-    print("\nAll Grad-CAM files saved successfully!")
+    print("\nVisi Grad-CAM rezultāti saglabāti.")
 
 
 if __name__ == "__main__":
     main()
-
-
-
-

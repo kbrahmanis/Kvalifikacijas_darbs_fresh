@@ -24,7 +24,7 @@ def image_file(image, file_format="PNG"):
 
 
 class BaselineTests(unittest.TestCase):
-    # Katram testam izveido savu Supabase imitāciju, pat ja datorā ir īstie iestatījumi.
+    # Katram testam izveido savu Supabase imitāciju.
     def setUp(self):
         self.client = app.app.test_client()
         self.enterContext(patch.dict(os.environ, SUPABASE_URL="https://test.invalid",
@@ -39,9 +39,29 @@ class BaselineTests(unittest.TestCase):
 
     # Lapas un statisko failu atvēršanai nevajag datubāzes savienojumu.
     def test_home_and_assets(self):
-        for path in ("/", "/static/script.js", "/static/style.css"):
+        for path in ("/", "/static/imagenet-lv.js", "/static/script.js", "/static/style.css"):
             with self.client.get(path) as response:
                 self.assertEqual(response.status_code, 200)
+        self.db.table.assert_not_called()
+
+    # Lapa norāda lasīšanas valodu un ielādē kategoriju nosaukumus pirms spēles koda.
+    def test_latvian_interface(self):
+        with self.client.get("/") as response:
+            html = response.get_data(as_text=True)
+        self.assertIn('<html lang="lv">', html)
+        self.assertIn("Iesniegt minējumu", html)
+        self.assertIn("Izvēlēties failu", html)
+        self.assertLess(html.index("imagenet-lv.js"), html.index("script.js"))
+
+    # Kļūdainam pieprasījumam pārlūks saņem paskaidrojumu latviski.
+    def test_latvian_errors(self):
+        upload = self.client.post("/api/analyze-image")
+        self.assertEqual(upload.json["error"], "Vispirms izvēlies attēlu.")
+        invalid = self.client.post("/api/compare", data="{", content_type="application/json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(invalid.json["error"], "Nederīgi JSON dati.")
+        missing = self.client.post("/api/compare", json={"id": 3})
+        self.assertEqual(missing.json["error"], "Nav saņemts iezīmējums.")
         self.db.table.assert_not_called()
 
     # Attēla numurs ir 3, bet saistītā ieraksta identifikators ir 42.
