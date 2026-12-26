@@ -1,0 +1,137 @@
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 24px;
+    font-family: Arial, sans-serif;
+    text-align: center;
+}
+
+main {
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+.images {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 24px;
+}
+
+.images:has(#imageHeatmap[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+#imageCanvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(100%, 700px);
+    max-height: min(100%, 640px);
+    margin: 24px auto;
+
+    border: 1px solid #ccc;
+    border-radius: 8px;
+
+    cursor: crosshair;
+    touch-action: none;
+}
+
+#imageHeatmap {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(100%, 700px);
+    max-height: min(100%, 640px);
+    margin: 24px auto;
+
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+#imageCanvas[hidden],
+#imageHeatmap[hidden] {
+    display: none;
+}
+
+.guess-actions,
+#results {
+    grid-column: 1 / -1;
+}
+
+@media (min-width: 651px) {
+    #imageHeatmap {
+        grid-column: 2;
+        grid-row: 1;
+    }
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+}
+
+button {
+    padding: 12px 24px;
+    cursor: pointer;
+}
+
+#nextButton[hidden] {
+    display: none;
+}
+
+.tabs {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+}
+
+.tabs [aria-selected="true"] {
+    background: #25486d;
+    color: white;
+}
+
+#uploadForm {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+}
+
+#uploadFile {
+    max-width: 100%;
+}
+
+.upload-comparison {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 24px;
+}
+
+.upload-comparison figure {
+    margin: 0;
+}
+
+.upload-comparison img {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: white;
+}
+
+.upload-comparison figcaption {
+    margin-top: 8px;
+}
+
+@media (max-width: 650px) {
+    .images,
+    .upload-comparison {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
