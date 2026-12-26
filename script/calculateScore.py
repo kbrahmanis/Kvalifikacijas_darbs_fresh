@@ -1,35 +1,17 @@
-import io
+from io import BytesIO
+
 import numpy as np
 from PIL import Image
-from supabase_client import supabase
+
+from supabase_client import get_imagenet_result, get_supabase
 
 
+# Ielādē pikseļu nozīmīguma vērtības. Krāsainais PNG attēls paredzēts tikai apskatei.
 def load_heatmap(image_id):
     image_name = f"image_{image_id}.jpg"
-
-    # Retrieve heatmap path from database
-    response = (
-        supabase.table("images")
-        .select("heatmap_path")
-        .eq("name", image_name)
-        .single()
-        .execute()
-    )
-
-    heatmap_path = response.data["heatmap_path"]
-
-    # Download heatmap from Storage
-    heatmap_bytes = (
-        supabase.storage
-        .from_("heatmaps")
-        .download(heatmap_path)
-    )
-
-    # Load heatmap into NumPy
-    return np.load(
-        io.BytesIO(heatmap_bytes),
-        allow_pickle=False
-    ).astype(np.float32)
+    path = get_imagenet_result(image_name, "heatmap_path")
+    data = get_supabase().storage.from_("heatmaps").download(path)
+    return np.load(BytesIO(data), allow_pickle=False).astype(np.float32)
 
 
 def calculate_similarity(user_image, user_image_id, threshold=0.4):

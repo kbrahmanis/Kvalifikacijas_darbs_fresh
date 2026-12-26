@@ -1,5 +1,13 @@
-#Python
-script/__pycache__/
-*.__pycache__
-.venv/
+# Vietējā Python vide un kešatmiņa
+/venv/
+/.venv/
+__pycache__/
+*.py[cod]
+
+# Servera piekļuves dati
 .env
+
+# Modeļu parametri un vietējie attēlu apstrādes rezultāti
+/models/*.pth
+/photos/
+/resnet_output/

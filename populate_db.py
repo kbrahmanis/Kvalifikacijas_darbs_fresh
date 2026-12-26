@@ -1,52 +1,42 @@
-import os
+"""Reģistrē jau augšupielādēto attēlu un ImageNet rezultātu ceļus Supabase."""
+
 import json
+import re
 from pathlib import Path
-from dotenv import load_dotenv
-from supabase import create_client
 
-# 1. Initialize Supabase connection
-BASE_DIR = Path(__file__).resolve().parent
+from supabase_client import get_supabase
 
-load_dotenv(BASE_DIR / ".env")
+PREDICTIONS_PATH = Path(__file__).parent / "resnet_output" / "predictions.json"
 
-url = os.environ["SUPABASE_URL"]
-key = os.environ["SUPABASE_SECRET_KEY"]
 
-supabase = create_client(url, key)
+# Izveido ierakstus tikai tiem attēliem, kuri ir prognožu failā.
+def build_records(predictions):
+    records = []
+    for name, categories in predictions.items():
+        if not re.fullmatch(r"image_[1-9]\d*\.jpg", name):
+            raise ValueError(f"Nederīgs attēla nosaukums: {name}")
 
-# 2. Load predictions from JSON file
-predictions_path = BASE_DIR / "resnet_output" / "predictions.json"
+        stem = Path(name).stem
+        records.append({
+            "name": name,
+            "image_path": f"images/{name}",
+            "heatmap_path": f"heatmaps/{stem}_heatmap.npy",
+            "overlay_path": f"overlays/{stem}_overlay.png",
+            "predictions": categories,
+        })
+    return records
 
-with open(predictions_path, "r", encoding="utf-8") as file:
-    predictions = json.load(file)
 
-# 3. Prepare database records
-records = []
+# Datubāzes funkcija sasaista attēlu ar tā rezultātu abās tabulās.
+def main():
+    predictions = json.loads(PREDICTIONS_PATH.read_text(encoding="utf-8"))
+    records = build_records(predictions)
+    if not records:
+        raise ValueError("Prognožu fails ir tukšs.")
 
-for i in range(1, 51):
+    get_supabase().rpc("save_imagenet_results", {"p_images": records}).execute()
+    print(f"Saglabāti {len(records)} attēlu rezultāti.")
 
-    image_name = f"image_{i}.jpg"
 
-    record = {
-        "name": image_name,
-        "image_path": f"images/{image_name}",
-        "heatmap_path": f"heatmaps/image_{i}_heatmap.npy",
-        "overlay_path": f"overlays/image_{i}_overlay.png",
-        "predictions": predictions[image_name]
-    }
-
-    records.append(record)
-
-# 4. Insert all records into Supabase
-response = (
-    supabase.table("images")
-    .upsert(
-        records,
-        on_conflict="name",
-        default_to_null=False
-    )
-    .execute()
-)
-
-# 5. Display results
-print(f"Successfully saved {len(response.data)} records.")
+if __name__ == "__main__":
+    main()
