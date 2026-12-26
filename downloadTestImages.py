@@ -1,4 +1,3 @@
-
 import io
 import json
 import zipfile
@@ -8,7 +7,6 @@ import requests
 from PIL import Image
 
 
-# 1. Configuration
 TOTAL_IMAGES = 50
 OUTPUT_DIR = Path("photos")
 
@@ -19,14 +17,14 @@ METADATA_URL = (
 )
 
 
-# 2. Get image filenames from COCO metadata
+# Nolasa COCO testa attēlu failu nosaukumus no arhīvā iekļautajiem metadatiem.
 def get_image_filenames():
     response = requests.get(METADATA_URL, timeout=60)
     response.raise_for_status()
 
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
 
-        # Find the JSON file regardless of its directory
+        # Failu meklē pēc nosaukuma, jo arhīvā tas var būt apakšmapē.
         json_filename = next(
             name for name in archive.namelist()
             if name.endswith("image_info_test2017.json")
@@ -38,7 +36,7 @@ def get_image_filenames():
     return [image["file_name"] for image in metadata["images"]]
 
 
-# 3. Download and save images
+# Lejupielādē un secīgi numurē veiksmīgi saglabātos attēlus.
 def download_images():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -62,14 +60,13 @@ def download_images():
             image.save(output_path, quality=95)
 
             downloaded += 1
-            print(f"[{downloaded}/{TOTAL_IMAGES}] Saved {output_path}")
+            print(f"[{downloaded}/{TOTAL_IMAGES}] Saglabāts {output_path}.")
 
         except (requests.RequestException, OSError) as error:
-            print(f"Failed: {url} - {error}")
+            print(f"Neizdevās ielādēt {url} ({error}).")
 
-    print(f"\nDownloaded {downloaded} images into '{OUTPUT_DIR}'.")
+    print(f"\nMapē {OUTPUT_DIR} saglabāto attēlu skaits — {downloaded}.")
 
 
-# 4. Run
 if __name__ == "__main__":
     download_images()

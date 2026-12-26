@@ -103,8 +103,10 @@ button {
     gap: 12px;
 }
 
-#uploadFile {
+/* Garš faila nosaukums drīkst turpināties nākamajā rindā. */
+#uploadFilename {
     max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .upload-comparison {

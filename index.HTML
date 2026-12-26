@@ -1,81 +1,85 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="lv">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>AI Image classification Game</title>
+    <title>Attēlu apstrāde ar MI</title>
 
     <link rel="stylesheet" href="./static/style.css">
+    <script src="./static/imagenet-lv.js" defer></script>
     <script src="./static/script.js" defer></script>
 </head>
 <body>
-    <header> 
-        <h1>AI Image classification Game</h1>
+    <header>
+        <h1>Attēlu atpazīšanas spēle</h1>
     </header>
 
     <main>
-        <div class="tabs" role="tablist" aria-label="Game mode">
+        <div class="tabs" role="tablist" aria-label="Spēles sadaļas">
             <button type="button" id="guessTab" role="tab" aria-selected="true"
-                aria-controls="guessPanel">Guess</button>
+                aria-controls="guessPanel">Spēlēt</button>
             <button type="button" id="uploadTab" role="tab" aria-selected="false"
-                aria-controls="uploadPanel" tabindex="-1">Upload image</button>
+                aria-controls="uploadPanel" tabindex="-1">Augšupielādēt attēlu</button>
         </div>
 
         <section id="guessPanel" role="tabpanel" aria-labelledby="guessTab">
-            <h2>Guess what the AI sees!</h2>
+            <h2>Kuras attēla daļas modelim bija svarīgākās?</h2>
             <p id="roundLabel"></p>
 
-            <p> 
-                Paint over the areas you believe are most important to the AI's prediction.
+            <p>
+                Iezīmē attēla daļas, kas, tavuprāt, visvairāk ietekmēja modeļa prognozi.
+                Iesniedz minējumu, lai salīdzinātu savu iezīmējumu ar siltumkarti.
             </p>
-            
+
             <div class="images">
-                <canvas id="imageCanvas"></canvas>
+                <canvas id="imageCanvas" aria-label="Attēls minējuma iezīmēšanai"></canvas>
                 <div class="guess-actions">
                     <div class="controls">
-                        <button id="clearButton">Clear</button>
-                        <button id="submitButton">Submit</button>
-                        <button id="nextButton" hidden>Next</button>
+                        <button id="clearButton">Notīrīt</button>
+                        <button id="submitButton">Iesniegt minējumu</button>
+                        <button id="nextButton" hidden>Nākamais attēls</button>
                     </div>
                     <p id="similarityScore" role="status"></p>
                 </div>
 
-                <img id="imageHeatmap" alt="Grad-CAM overlay" hidden>
+                <img id="imageHeatmap" alt="Attēls ar Grad-CAM siltumkartes pārklājumu" hidden>
 
-                <section id="results" hidden> 
-                    <h2>AI Results</h2>
+                <section id="results" hidden>
+                    <h2>Modeļa rezultāti</h2>
 
-                    <h3> Top 5 predictions</h3>
+                    <h3>Piecas ticamākās prognozes</h3>
                     <div id="predictions"></div>
                 </section>
             </div>
         </section>
 
         <section id="uploadPanel" role="tabpanel" aria-labelledby="uploadTab" hidden>
-            <h2>Try your own image</h2>
+            <h2>Izmēģini spēli ar savu attēlu</h2>
             <form id="uploadForm">
-                <label for="uploadFile">Choose a JPEG or PNG</label>
-                <input id="uploadFile" name="image" type="file"
-                    accept="image/jpeg,image/png" required>
-                <button id="analyzeButton" type="submit">Analyze image</button>
+                <label for="uploadFile" id="fileLabel">Attēls JPEG vai PNG formātā</label>
+                <!-- Pārlūka noklusētās pogas valoda ir atkarīga no lietotāja iestatījumiem. -->
+                <input id="uploadFile" name="image" type="file" accept="image/jpeg,image/png" hidden>
+                <button type="button" id="chooseFile" aria-describedby="fileLabel uploadFilename">Izvēlēties failu</button>
+                <span id="uploadFilename" role="status">Fails nav izvēlēts</span>
+                <button id="analyzeButton" type="submit">Analizēt attēlu</button>
             </form>
             <p id="uploadStatus" role="status"></p>
 
             <section id="uploadResults" hidden>
-                <h3>Analysis results</h3>
+                <h3>Modeļa rezultāti</h3>
                 <div class="upload-comparison">
                     <figure>
-                        <img id="uploadOriginal" alt="Original uploaded image">
-                        <figcaption>Original image</figcaption>
+                        <img id="uploadOriginal" alt="Augšupielādētais oriģinālattēls">
+                        <figcaption>Oriģinālais attēls</figcaption>
                     </figure>
                     <figure>
-                        <img id="uploadOverlay" alt="Grad-CAM overlay of the uploaded image">
-                        <figcaption>Grad-CAM overlay</figcaption>
+                        <img id="uploadOverlay" alt="Augšupielādētais attēls ar Grad-CAM siltumkartes pārklājumu">
+                        <figcaption>Grad-CAM siltumkartes pārklājums</figcaption>
                     </figure>
                 </div>
-                <h4>Top 5 predictions</h4>
+                <h4>Piecas ticamākās prognozes</h4>
                 <div id="uploadPredictions"></div>
             </section>
         </section>

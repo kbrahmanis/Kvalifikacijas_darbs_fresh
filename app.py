@@ -25,6 +25,9 @@ UPLOAD_PATH = "/api/analyze-image"
 
 
 class UploadRequest(Request):
+    """Ierobežo augšupielādes apjomu un patur augšupielādēto failu atmiņā."""
+
+    # Limitē pieprasījuma izmēru līdz 10MiB
     @property
     def max_content_length(self):
         if self.path == UPLOAD_PATH and self.method == "POST":
@@ -32,6 +35,7 @@ class UploadRequest(Request):
 
         return super().max_content_length
 
+    # Attēla datus raksta atmiņā, lai serverī neveidotu pagaidu failu.
     def _get_file_stream(
         self, total_content_length, content_type, filename=None, content_length=None
     ):
@@ -50,11 +54,14 @@ gradcam_lock = Lock()
 gradcam_resources = None
 
 
+# Pirmajā attēla augšupielādes reizē ielādē modeli un kategoriju nosaukumus.
 def analyze_uploaded_image(image):
     global gradcam_resources
 
+    # Spēlei ar sagatavotajiem attēliem nav jāgaida PyTorch ielāde.
     from script.resNet50script import analyze_image, load_labels, load_model
 
+    # Slēdzene neļauj vienlaicīgiem pieprasījumiem sajaukt modeļa starprezultātus.
     with gradcam_lock:
         if gradcam_resources is None:
             gradcam_resources = (load_model(), load_labels())
@@ -63,20 +70,22 @@ def analyze_uploaded_image(image):
         return analyze_image(image, model, labels)
 
 
+# Pārbauda attēlu un sagatavo augšupielātā attēla prognozes, pārklājumu un nozīmīguma masku.
 @app.route(UPLOAD_PATH, methods=["POST"])
 def analyze_image_upload():
     try:
         upload = request.files.get("image")
         if upload is None:
-            return jsonify({"error": "Choose an image to upload."}), 400
+            return jsonify({"error": "Izvēlieties attēlu."}), 400
 
         with Image.open(upload.stream) as source:
             if source.format not in ("JPEG", "PNG"):
-                return jsonify({"error": "Upload a JPEG or PNG image."}), 415
+                return jsonify({"error": "Izvēlieties attēlu JPEG vai PNG formātā."}), 415
 
             if source.width * source.height > UPLOAD_MAX_PIXELS:
-                return jsonify({"error": "Image exceeds 12 megapixels."}), 413
+                return jsonify({"error": "Attēls pārsniedz 12 megapikseļu ierobežojumu."}), 413
 
+            # Ņem vērā kamerā saglabāto orientāciju un caurspīdīgas zonas aizpilda ar baltu krāsu.
             image = ImageOps.exif_transpose(source)
             if "A" in image.getbands() or "transparency" in image.info:
                 transparent = image.convert("RGBA")
@@ -86,16 +95,17 @@ def analyze_image_upload():
                 image = image.convert("RGB")
 
     except RequestEntityTooLarge:
-        return jsonify({"error": "Upload exceeds the request size limit."}), 413
+        return jsonify({"error": "Augšupielādes apjoms pārsniedz 10 MiB. Izvēlies mazāku failu."}), 413
     except Image.DecompressionBombError:
-        return jsonify({"error": "Image exceeds 12 megapixels."}), 413
+        return jsonify({"error": "Attēls pārsniedz 12 megapikseļu ierobežojumu."}), 413
     except (OSError, ValueError, SyntaxError):
-        return jsonify({"error": "Could not read the uploaded image."}), 400
+        return jsonify({"error": "Neizdevās nolasīt augšupielādēto attēlu."}), 400
 
     try:
         overlay, predictions, heatmap = analyze_uploaded_image(image)
         with BytesIO() as output:
             overlay.save(output, format="PNG")
+            # Base64 tranzlē PNG attēlu, lai iekļautu to tajā pašā JSON atbildē, kurā ir prognozes.
             encoded_overlay = base64.b64encode(output.getvalue()).decode("ascii")
 
         return jsonify({
@@ -103,61 +113,53 @@ def analyze_image_upload():
             "width": overlay.width,
             "height": overlay.height,
             "predictions": predictions,
+            # Maskā iekļauj pikseļus, kuru nozīmīguma koefifients sasniedz vismaz 40 %.
             "saliencyMask": (heatmap >= 0.4).astype(int).tolist()
         })
     except Exception:
-        app.logger.exception("Uploaded image analysis failed")
-        return jsonify({"error": "Could not analyze the image."}), 500
+        app.logger.exception("Augšupielādētā attēla analīze neizdevās.")
+        return jsonify({"error": "Neizdevās analizēt attēlu."}), 500
 
 
-# ==============================
-# Similarity calculation
-# ==============================
-
+# Atkod spēlētāja iezīmēto laukumu un atgriež tā līdzību ar sagatavoto siltumkarti (procentos).
 @app.route("/api/compare", methods=["POST"])
 def compare():
     try:
-        # Get JSON sent by JavaScript
-        data = request.get_json()
+        if not request.is_json:
+            return jsonify({"error": "Pieprasījuma datiem jābūt JSON formātā."}), 415
+        data = request.get_json(silent=True)
 
         if not isinstance(data, dict):
-            return jsonify({"error": "Invalid JSON"}), 400
+            return jsonify({"error": "Nederīgi dati."}), 400
 
         mask_data = data.get("mask")
         user_image_id = data.get("id")
 
-        # Validate received data
         if not isinstance(mask_data, str):
-            return jsonify({"error": "Missing mask"}), 400
+            return jsonify({"error": "Nav iezīmēts laukums."}), 400
 
-        if type(user_image_id) is not int or user_image_id < 1:
-            return jsonify({"error": "Invalid image ID"}), 400
-
-        # Validate Base64 prefix
         prefix = "data:image/png;base64,"
 
         if not mask_data.startswith(prefix):
-            return jsonify({"error": "Invalid image format"}), 400
+            return jsonify({"error": "Iezīmējumam jābūt PNG formātā."}), 400
 
         encoded_image = mask_data[len(prefix):]
 
-        # Convert Base64 string into image bytes
         image_bytes = base64.b64decode(
             encoded_image,
             validate=True
         )
 
-        # Open image using PIL
         user_image = Image.open(BytesIO(image_bytes))
         user_image.load()
 
     except (ValueError, binascii.Error, OSError):
         return jsonify({
-            "error": "Could not process selection"
+            "error": "Neizdevās apstrādāt iezīmējumu."
         }), 400
 
     try:
-        # Iezīmējumu salīdzina ar skaitlisko siltumkarti no Supabase.
+        # Iezīmējumu salīdzina ar skaitlisko siltumkarti, no db.
         score = calculate_similarity(
             user_image,
             user_image_id
@@ -168,33 +170,27 @@ def compare():
         })
 
     except FileNotFoundError:
-        return jsonify({"error": "Heatmap not found"}), 404
+        return jsonify({"error": "Siltumkarte nav atrasta."}), 404
     except Exception:
-        app.logger.exception("Similarity calculation failed")
+        app.logger.exception("Līdzības aprēķins neizdevās.")
 
         return jsonify({
-            "error": "Could not calculate similarity"
+            "error": "Neizdevās aprēķināt līdzību."
         }), 500
 
 
-# ==============================
-# Main page
-# ==============================
-
+# Nosūta pārlūkam sākumlapu.
 @app.route("/")
 def index():
     return send_from_directory(".", "index.HTML")
 
 
-# ==============================
-# Original images
-# ==============================
-
+# Pēc faila nosaukuma atrod attēla adresi un lejupielādē oriģinālu no db.
 @app.route("/images/<path:filename>")
 def images(filename):
 
     if not re.fullmatch(r"image_[1-9]\d*\.jpg", filename):
-        return jsonify({"error": "Invalid image name"}), 400
+        return jsonify({"error": "Nederīgs attēla faila nosaukums."}), 400
 
     try:
         supabase = get_supabase()
@@ -206,7 +202,7 @@ def images(filename):
         )
 
         if not response.data:
-            return jsonify({"error": "Image not found"}), 404
+            return jsonify({"error": "Attēls nav atrasts."}), 404
 
         image_path = response.data[0]["image_path"]
 
@@ -222,67 +218,58 @@ def images(filename):
         )
 
     except Exception:
-        app.logger.exception("Image retrieval failed")
+        app.logger.exception("Attēla lejupielāde neizdevās.")
 
         return jsonify({
-            "error": "Could not retrieve image"
+            "error": "Neizdevās ielādēt attēlu."
         }), 500
 
 
-# ==============================
-# Heatmap overlays
-# ==============================
-
+# Ielādē attēlu ar siltumkartes pārklājumu, ko spēlētājs redz pēc minējuma iesniegšanas.
 @app.route("/resnet_output/<path:filename>")
 def outputs(filename):
     match = re.fullmatch(r"(image_[1-9]\d*)_overlay\.png", filename)
     if not match:
-        return jsonify({"error": "Invalid overlay name"}), 400
+        return jsonify({"error": "Nederīgs pārklājuma faila nosaukums."}), 400
 
     try:
-        # No image_3_overlay.png iegūst image_3.jpg. Krātuves ceļu nosaka datubāze.
+        # No image_n_overlay.png iegūst image_n.jpg. Adresi nosaka datubāze.
         image_name = match.group(1) + ".jpg"
         overlay_path = get_imagenet_result(image_name, "overlay_path")
         overlay_bytes = get_supabase().storage.from_("overlays").download(overlay_path)
         return send_file(BytesIO(overlay_bytes), mimetype="image/png")
 
     except FileNotFoundError:
-        return jsonify({"error": "Overlay not found"}), 404
+        return jsonify({"error": "Attēls ar siltumkartes pārklājumu nav atrasts."}), 404
     except Exception:
-        app.logger.exception("Overlay retrieval failed")
+        app.logger.exception("Siltumkartes pārklājuma lejupielāde neizdevās.")
 
         return jsonify({
-            "error": "Could not retrieve overlay"
+            "error": "Neizdevās ielādēt attēlu ar siltumkartes pārklājumu."
         }), 500
 
 
-# ==============================
-# Image predictions
-# ==============================
-
+# Atgriež prognozes modeļa noteiktajā secībā. Nosaukumus pārlūks tulko pirms attēlošanas.
 @app.route("/api/predictions/<image_name>", methods=["GET"])
 def get_image_predictions(image_name):
 
     if not re.fullmatch(r"image_[1-9]\d*\.jpg", image_name):
-        return jsonify({"error": "Invalid image name"}), 400
+        return jsonify({"error": "Nederīgs attēla faila nosaukums."}), 400
 
     try:
         predictions = get_imagenet_result(image_name, "predictions")
         return jsonify(predictions)
 
     except FileNotFoundError:
-        return jsonify({"error": "Predictions not found"}), 404
+        return jsonify({"error": "Šim attēlam nav atrasta neviena prognoze."}), 404
     except Exception:
-        app.logger.exception("Prediction retrieval failed")
+        app.logger.exception("Modeļa prognožu nolasīšana neizdevās.")
 
         return jsonify({
-            "error": "Could not retrieve predictions"
+            "error": "Neizdevās ielādēt modeļa prognozes."
         }), 500
 
 
-# ==============================
-# Start application
-# ==============================
-
+# Importējot moduli testos, izstrādes serveri nepalaiž.
 if __name__ == "__main__":
     app.run(debug=True)
