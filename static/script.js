@@ -9,6 +9,8 @@ const IMAGE_COUNT = 50;
 
 const API_URL = "/api/compare";
 
+const MAX_DISPLAY_HEIGHT = 640;
+
 // Otas platums un krāsa
 const BRUSH_SIZE = 20;
 const SELECTION_COLOR = "rgba(255, 0, 0, 0.4)";
@@ -95,6 +97,14 @@ function loadImage() {
             : 1;
         const width = Math.max(1, Math.round(image.naturalWidth * scale));
         const height = Math.max(1, Math.round(image.naturalHeight * scale));
+
+        // Pēc attēla malu attiecības nosaka platumu, pie kura augstums sasniegtu 640 pikseļus.
+        // Augšupielādes cilne saglabā savu izmēru arī tad, kad spēlē jau redzams cits attēls.
+        const maxWidth = MAX_DISPLAY_HEIGHT * image.naturalWidth / image.naturalHeight;
+        guessPanel.style.setProperty("--image-width", maxWidth + "px");
+        if (uploadedRound) {
+            uploadResults.style.setProperty("--image-width", maxWidth + "px");
+        }
 
         // Vienādi slāņu izmēri nodrošina, ka iezīmējums sakrīt ar attēlu.
         canvas.width = width;

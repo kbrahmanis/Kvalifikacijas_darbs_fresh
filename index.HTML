@@ -34,25 +34,25 @@
             </p>
 
             <div class="images">
-                <canvas id="imageCanvas" aria-label="Attēls minējuma iezīmēšanai"></canvas>
-                <div class="guess-actions">
-                    <div class="controls">
-                        <button id="clearButton">Notīrīt</button>
-                        <button id="submitButton">Iesniegt minējumu</button>
-                        <button id="nextButton" hidden>Nākamais attēls</button>
-                    </div>
-                    <p id="similarityScore" role="status"></p>
-                </div>
-
+                <canvas id="imageCanvas" aria-label="Attēls minējuma iezīmēšanai" hidden></canvas>
                 <img id="imageHeatmap" alt="Attēls ar Grad-CAM siltumkartes pārklājumu" hidden>
-
-                <section id="results" hidden>
-                    <h2>Modeļa rezultāti</h2>
-
-                    <h3>Piecas ticamākās prognozes</h3>
-                    <div id="predictions"></div>
-                </section>
             </div>
+
+            <div class="guess-actions">
+                <div class="controls">
+                    <button id="clearButton">Notīrīt</button>
+                    <button id="submitButton">Iesniegt minējumu</button>
+                    <button id="nextButton" hidden>Nākamais attēls</button>
+                </div>
+                <p id="similarityScore" role="status"></p>
+            </div>
+
+            <section id="results" hidden>
+                <h2>Modeļa rezultāti</h2>
+
+                <h3>Piecas ticamākās prognozes</h3>
+                <div id="predictions"></div>
+            </section>
         </section>
 
         <section id="uploadPanel" role="tabpanel" aria-labelledby="uploadTab" hidden>
